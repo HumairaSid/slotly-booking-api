@@ -49,8 +49,7 @@ csharp_new_line_before_finally = true
 csharp_indent_block_contents = true
 csharp_indent_switch_labels = true
 
-# StyleCop: disable rules we don't require
-dotnet_diagnostic.SA1633.severity = none
-dotnet_diagnostic.SA1600.severity = none
-dotnet_diagnostic.SA1602.severity = none
-dotnet_diagnostic.SA1309.severity = none
+# Test naming uses underscores
+[tests/**/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+

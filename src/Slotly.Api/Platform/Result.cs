@@ -1,4 +1,4 @@
-namespace Slotly.Platform;
+namespace Slotly.Api.Platform;
 
 public sealed class Result<T>
 {
