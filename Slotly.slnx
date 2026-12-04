@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Slotly.Api/Slotly.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Slotly.IntegrationTests/Slotly.IntegrationTests.csproj" />
+    <Project Path="tests/Slotly.UnitTests/Slotly.UnitTests.csproj" />
+  </Folder>
+</Solution>
