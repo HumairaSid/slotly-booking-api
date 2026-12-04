@@ -1,0 +1,5 @@
+# Normalize text files to LF
+* text=auto eol=lf
+
+# Visual Studio solution files
+*.sln eol=crlf
