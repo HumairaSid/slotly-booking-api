@@ -1,4 +1,4 @@
-namespace Slotly.Api.Booking.Domain;
+namespace Slotly.Api.Features.Booking.Domain;
 
 public sealed class Booking
 {
@@ -67,7 +67,7 @@ public sealed class Booking
             CustomerId = customerId,
             StartsAtUtc = startsAtUtc,
             EndsAtUtc = endsAtUtc,
-            Status = BookingStatus.Pending,
+            Status = BookingStatus.Held,
             CreatedAtUtc = nowUtc,
             UpdatedAtUtc = nowUtc
         };
@@ -75,14 +75,14 @@ public sealed class Booking
 
     public void Confirm(DateTimeOffset nowUtc)
     {
-        EnsureStatus(BookingStatus.Pending, nameof(Confirm));
+        EnsureStatus(BookingStatus.Held, nameof(Confirm));
         Status = BookingStatus.Confirmed;
         UpdatedAtUtc = nowUtc;
     }
 
     public void Cancel(string? reason, DateTimeOffset nowUtc)
     {
-        if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
+        if (Status is not (BookingStatus.Held or BookingStatus.Confirmed))
         {
             throw new InvalidBookingTransitionException(Id, Status, nameof(Cancel));
         }
@@ -103,20 +103,22 @@ public sealed class Booking
         UpdatedAtUtc = nowUtc;
     }
 
-    public void MarkNoShow(DateTimeOffset nowUtc)
+    public void MarkExpired(DateTimeOffset nowUtc)
     {
-        EnsureStatus(BookingStatus.Confirmed, nameof(MarkNoShow));
-        if (nowUtc < StartsAtUtc)
+        EnsureStatus(BookingStatus.Confirmed, nameof(MarkExpired));
+        if (nowUtc <= StartsAtUtc)
         {
-            throw new InvalidOperationException("Cannot mark no-show before the booking starts.");
+            throw new InvalidOperationException("Cannot mark expired before the booking starts.");
         }
-        Status = BookingStatus.NoShow;
+        Status = BookingStatus.Expired;
         UpdatedAtUtc = nowUtc;
     }
 
+
+
     // Two bookings clash if their time ranges overlap (touching ends are fine).
     // Only Pending/Confirmed bookings hold a slot.
-    public bool HoldsSlot => Status is BookingStatus.Pending or BookingStatus.Confirmed;
+    public bool HoldsSlot => Status is BookingStatus.Held or BookingStatus.Confirmed;
 
     public bool OverlapsWith(DateTimeOffset startUtc, DateTimeOffset endUtc) =>
         StartsAtUtc < endUtc && startUtc < EndsAtUtc;

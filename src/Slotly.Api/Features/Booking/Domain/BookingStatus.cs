@@ -1,4 +1,4 @@
-namespace Slotly.Api.Booking.Domain;
+namespace Slotly.Api.Features.Booking.Domain;
 
 
 /// <summary>
@@ -11,9 +11,9 @@ namespace Slotly.Api.Booking.Domain;
 /// </summary>
 public enum BookingStatus
 {
-    Pending = 0,
+    Held = 0,
     Confirmed = 1,
     Cancelled = 2,
     Completed = 3,
-    NoShow = 4
+    Expired = 4
 }
