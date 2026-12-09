@@ -4,8 +4,9 @@
      </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="EntityFramework" />
     <PackageReference Include="FluentValidation" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
 
 </Project>

@@ -13,6 +13,8 @@ public sealed class Booking
     public Guid TenantId { get; private set; }
     public Guid ServiceId { get; private set; }
     public Guid CustomerId { get; private set; }
+
+    public Guid InstructorId { get; private set; }
     public DateTimeOffset StartsAtUtc { get; private set; }
     public DateTimeOffset EndsAtUtc { get; private set; }
 
@@ -105,8 +107,8 @@ public sealed class Booking
 
     public void MarkExpired(DateTimeOffset nowUtc)
     {
-        EnsureStatus(BookingStatus.Confirmed, nameof(MarkExpired));
-        if (nowUtc <= StartsAtUtc)
+        EnsureStatus(BookingStatus.Held, nameof(MarkExpired));
+        if (nowUtc < StartsAtUtc)
         {
             throw new InvalidOperationException("Cannot mark expired before the booking starts.");
         }
