@@ -7,7 +7,7 @@ using Slotly.Api.Platform.Tenancy;
 using Microsoft.EntityFrameworkCore;
 public static class CreateInstructor
 {
-    public sealed record Request(
+    public sealed record Command(
         string? Name,
         string? TimeZoneId,
         IReadOnlyCollection<Guid>? ServiceIds);
@@ -21,7 +21,7 @@ public static class CreateInstructor
         app.MapPost("/instructors", Handle);
 
     private static async Task<IResult> Handle(
-        Request req,
+        Command req,
         SlotlyDbContext db,
         ITenantContext tenant,
         CancellationToken ct)

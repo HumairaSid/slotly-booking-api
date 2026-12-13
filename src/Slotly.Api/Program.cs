@@ -1,8 +1,10 @@
+using Slotly.Api.Persistence;
 using Slotly.Api.Platform;
 using Slotly.Api.Platform.Tenancy;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddPlatform();
+builder.AddPersistence();
 
 WebApplication app = builder.Build();
 app.UsePlatform();
