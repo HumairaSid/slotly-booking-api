@@ -6,6 +6,8 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+       <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+       <PackageReference Include="Microsoft.EntityFrameworkCore"/>
     <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
 

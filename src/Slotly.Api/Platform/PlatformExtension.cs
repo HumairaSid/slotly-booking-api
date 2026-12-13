@@ -3,6 +3,7 @@ using System.Diagnostics;
 using FluentValidation;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 
 using Serilog;
 using Serilog.Events;
@@ -10,6 +11,7 @@ using Serilog.Formatting.Compact;
 
 using Slotly.Api.Platform.Http;
 using Slotly.Api.Platform.Tenancy;
+using Slotly.Api.Persistence;
 
 namespace Slotly.Api.Platform;
 
@@ -44,7 +46,18 @@ public static class PlatformExtensions
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 
-        services.AddHealthChecks(); // add the Npgsql check later with tags: ["ready"]
+        services.AddDbContext<SlotlyDbContext>((serviceProvider, options) =>
+        {
+            var connectionString = serviceProvider
+                .GetRequiredService<IConfiguration>()
+                .GetConnectionString("Slotly")
+                ?? throw new InvalidOperationException(
+                    "Connection string 'Slotly' is required to use the database.");
+
+            options.UseNpgsql(connectionString);
+        });
+
+        services.AddHealthChecks();
 
         return builder;
     }
