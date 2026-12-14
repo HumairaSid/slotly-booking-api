@@ -24,17 +24,24 @@ public sealed class Booking
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public DateTimeOffset? CancelledAtUtc { get; private set; }
     public string? CancellationReason { get; private set; }
-    // Optimistic concurrency token. Configure with .IsRowVersion() in EF
-    // so two people confirming/cancelling at once can't silently overwrite each other.
-    public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
+    // A Held booking that is not confirmed by this instant is eligible for expiry.
+    public DateTimeOffset HoldExpiresAtUtc { get; private set; }
+
+    public long DepositMinor { get; private set; }
+    public string Currency { get; private set; } = null!;
+    public uint Version { get; private set; }
 
 
     public static Booking Create(
         Guid tenantId,
         Guid serviceId,
+        Guid instructorId,
         Guid customerId,
         DateTimeOffset startsAtUtc,
         DateTimeOffset endsAtUtc,
+        long depositMinor,
+     string currency,
+      TimeSpan holdDuration,
         DateTimeOffset nowUtc)
     {
         if (tenantId == Guid.Empty)
@@ -49,6 +56,10 @@ public sealed class Booking
         {
             throw new ArgumentException("Customer is required.", nameof(customerId));
         }
+        if (instructorId == Guid.Empty)
+        {
+            throw new ArgumentException("Customer is required.", nameof(instructorId));
+        }
         if (startsAtUtc.Offset != TimeSpan.Zero || endsAtUtc.Offset != TimeSpan.Zero)
         {
             throw new ArgumentException("Times must be UTC.");
@@ -61,16 +72,28 @@ public sealed class Booking
         {
             throw new ArgumentException("Booking must start in the future.", nameof(startsAtUtc));
         }
+        ArgumentOutOfRangeException.ThrowIfNegative(depositMinor);
+        if (holdDuration <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(holdDuration), "Hold duration must be positive.");
+        }
+
+        // A hold never outlives the slot it protects.
+        DateTimeOffset holdUntil = nowUtc + holdDuration;
         return new Booking
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             ServiceId = serviceId,
             CustomerId = customerId,
+            InstructorId = instructorId,
             StartsAtUtc = startsAtUtc,
             EndsAtUtc = endsAtUtc,
             Status = BookingStatus.Held,
             CreatedAtUtc = nowUtc,
+            HoldExpiresAtUtc = holdUntil < startsAtUtc ? holdUntil : startsAtUtc,
+            DepositMinor = depositMinor,
+            Currency = NormalizeCurrency(currency),
             UpdatedAtUtc = nowUtc
         };
     }
@@ -108,9 +131,9 @@ public sealed class Booking
     public void MarkExpired(DateTimeOffset nowUtc)
     {
         EnsureStatus(BookingStatus.Held, nameof(MarkExpired));
-        if (nowUtc < StartsAtUtc)
+        if (nowUtc < HoldExpiresAtUtc)
         {
-            throw new InvalidOperationException("Cannot mark expired before the booking starts.");
+            throw new InvalidOperationException("Cannot expire a hold before its hold window ends.");
         }
         Status = BookingStatus.Expired;
         UpdatedAtUtc = nowUtc;
@@ -118,13 +141,27 @@ public sealed class Booking
 
 
 
-    // Two bookings clash if their time ranges overlap (touching ends are fine).
-    // Only Pending/Confirmed bookings hold a slot.
+    // Only Held and Confirmed bookings hold a slot
     public bool HoldsSlot => Status is BookingStatus.Held or BookingStatus.Confirmed;
 
+    // Two bookings clash if their time ranges overlap (touching ends are fine).
     public bool OverlapsWith(DateTimeOffset startUtc, DateTimeOffset endUtc) =>
-        StartsAtUtc < endUtc && startUtc < EndsAtUtc;
+     StartsAtUtc < endUtc && startUtc < EndsAtUtc;
+    private static string NormalizeCurrency(string currency)
+    {
+        if (string.IsNullOrWhiteSpace(currency))
+        {
+            throw new ArgumentException("Currency is required.", nameof(currency));
+        }
 
+        string normalized = currency.Trim().ToUpperInvariant();
+        if (normalized.Length != 3 || !normalized.All(char.IsAsciiLetter))
+        {
+            throw new ArgumentException("Currency must be a 3-letter code.", nameof(currency));
+        }
+
+        return normalized;
+    }
     private void EnsureStatus(BookingStatus expected, string action)
     {
         if (Status != expected)

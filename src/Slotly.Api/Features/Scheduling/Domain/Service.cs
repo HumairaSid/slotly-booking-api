@@ -7,10 +7,12 @@ public sealed class Service
 
     public string Name { get; private set; } = null!;
     public int DurationMinutes { get; private set; }
+    public long DepositMinor { get; private set; }
+    public string Currency { get; private set; } = null!;
 
     private Service() { } // EF Core
 
-    public Service(Guid tenantId, string name, int durationMinutes)
+    public Service(Guid tenantId, string name, int durationMinutes, long depositMinor, string currency)
     {
         if (tenantId == Guid.Empty)
         {
@@ -21,7 +23,7 @@ public sealed class Service
         {
             throw new ArgumentException("Service name is required.", nameof(name));
         }
-
+        ArgumentOutOfRangeException.ThrowIfNegative(depositMinor);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(durationMinutes);
 
 
@@ -29,6 +31,8 @@ public sealed class Service
         TenantId = tenantId;
         Name = name.Trim();
         DurationMinutes = durationMinutes;
+        DepositMinor = depositMinor;
+        Currency = NormalizeCurrency(currency);
     }
 
     public void Update(string name, int durationMinutes)
@@ -42,5 +46,21 @@ public sealed class Service
 
         Name = name.Trim();
         DurationMinutes = durationMinutes;
+    }
+
+    private static string NormalizeCurrency(string currency)
+    {
+        if (string.IsNullOrWhiteSpace(currency))
+        {
+            throw new ArgumentException("Currency is required.", nameof(currency));
+        }
+
+        string normalized = currency.Trim().ToUpperInvariant();
+        if (normalized.Length != 3 || !normalized.All(char.IsAsciiLetter))
+        {
+            throw new ArgumentException("Currency must be a 3-letter code.", nameof(currency));
+        }
+
+        return normalized;
     }
 }
