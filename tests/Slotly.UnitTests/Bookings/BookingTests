@@ -1,0 +1,124 @@
+using Slotly.Api.Features.Booking.Domain;
+
+namespace Slotly.UnitTests.Bookings;
+
+public sealed class BookingTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan HoldWindow = TimeSpan.FromMinutes(15);
+
+    private static Booking CreateHeld(
+        Guid? instructorId = null,
+        DateTimeOffset? startsAt = null,
+        long depositMinor = 2500,
+        string currency = "gbp")
+    {
+        DateTimeOffset start = startsAt ?? Now.AddDays(1);
+
+        return Booking.Create(
+            tenantId: Guid.NewGuid(),
+            serviceId: Guid.NewGuid(),
+            instructorId: instructorId ?? Guid.NewGuid(),
+            customerId: Guid.NewGuid(),
+            startsAtUtc: start,
+            endsAtUtc: start.AddHours(1),
+            depositMinor: depositMinor,
+            currency: currency,
+            holdDuration: HoldWindow,
+            nowUtc: Now);
+    }
+
+    [Fact]
+    public void Create_sets_instructor_hold_expiry_and_deposit_snapshot()
+    {
+        Guid instructorId = Guid.NewGuid();
+
+        Booking booking = CreateHeld(instructorId: instructorId);
+
+        Assert.Equal(instructorId, booking.InstructorId);
+        Assert.Equal(BookingStatus.Held, booking.Status);
+        Assert.Equal(Now.AddMinutes(15), booking.HoldExpiresAtUtc);
+        Assert.Equal(2500, booking.DepositMinor);
+        Assert.Equal("GBP", booking.Currency);
+    }
+
+    [Fact]
+    public void Create_never_lets_a_hold_outlive_the_slot()
+    {
+        DateTimeOffset start = Now.AddMinutes(5);
+
+        Booking booking = CreateHeld(startsAt: start);
+
+        Assert.Equal(start, booking.HoldExpiresAtUtc);
+    }
+
+    [Fact]
+    public void Create_rejects_an_empty_instructor()
+    {
+        Assert.Throws<ArgumentException>(() => CreateHeld(instructorId: Guid.Empty));
+    }
+
+    [Fact]
+    public void Create_rejects_times_that_are_not_utc()
+    {
+        DateTimeOffset local = Now.AddDays(1).ToOffset(TimeSpan.FromHours(1));
+
+        Assert.Throws<ArgumentException>(() => CreateHeld(startsAt: local));
+    }
+
+    [Fact]
+    public void Create_rejects_a_negative_deposit()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => CreateHeld(depositMinor: -1));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("GB")]
+    [InlineData("GBPP")]
+    [InlineData("G1P")]
+    public void Create_rejects_an_invalid_currency(string currency)
+    {
+        Assert.Throws<ArgumentException>(() => CreateHeld(currency: currency));
+    }
+
+    [Fact]
+    public void MarkExpired_before_the_hold_window_ends_is_rejected()
+    {
+        Booking booking = CreateHeld();
+
+        Assert.Throws<InvalidOperationException>(() => booking.MarkExpired(Now.AddMinutes(14)));
+    }
+
+    [Fact]
+    public void MarkExpired_when_the_hold_window_ends_expires_the_hold_long_before_the_slot_starts()
+    {
+        Booking booking = CreateHeld(); // slot starts a full day away
+
+        booking.MarkExpired(Now.AddMinutes(15));
+
+        Assert.Equal(BookingStatus.Expired, booking.Status);
+        Assert.False(booking.HoldsSlot);
+    }
+
+    [Fact]
+    public void MarkExpired_on_a_confirmed_booking_is_rejected()
+    {
+        Booking booking = CreateHeld();
+        booking.Confirm(Now.AddMinutes(1));
+
+        Assert.Throws<InvalidBookingTransitionException>(() => booking.MarkExpired(Now.AddMinutes(20)));
+    }
+
+    [Fact]
+    public void Confirm_moves_a_held_booking_to_confirmed()
+    {
+        Booking booking = CreateHeld();
+
+        booking.Confirm(Now.AddMinutes(1));
+
+        Assert.Equal(BookingStatus.Confirmed, booking.Status);
+        Assert.True(booking.HoldsSlot);
+    }
+}
