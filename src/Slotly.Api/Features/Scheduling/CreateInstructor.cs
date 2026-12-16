@@ -1,8 +1,10 @@
-namespace Slotly.Api.Features.Scheduling;
-
 using Slotly.Api.Features.Scheduling.Domain;
 using Slotly.Api.Persistence;
 using Slotly.Api.Platform.Tenancy;
+
+
+namespace Slotly.Api.Features.Scheduling;
+
 
 using Microsoft.EntityFrameworkCore;
 public static class CreateInstructor

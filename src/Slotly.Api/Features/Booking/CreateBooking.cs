@@ -1,8 +1,8 @@
-namespace Slotly.Api.Features.Booking;
-
 using FluentValidation;
 
-using Microsoft.AspNetCore.Http.HttpResults;
+namespace Slotly.Api.Features.Booking;
+
+
 
 public static class CreateBooking
 {
