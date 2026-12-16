@@ -58,7 +58,7 @@ public sealed class Booking
         }
         if (instructorId == Guid.Empty)
         {
-            throw new ArgumentException("Customer is required.", nameof(instructorId));
+            throw new ArgumentException("Instructor is required.", nameof(instructorId));
         }
         if (startsAtUtc.Offset != TimeSpan.Zero || endsAtUtc.Offset != TimeSpan.Zero)
         {
@@ -101,6 +101,10 @@ public sealed class Booking
     public void Confirm(DateTimeOffset nowUtc)
     {
         EnsureStatus(BookingStatus.Held, nameof(Confirm));
+        if (nowUtc >= HoldExpiresAtUtc)
+        {
+            throw new InvalidOperationException("Cannot confirm a hold after its hold window ends.");
+        }
         Status = BookingStatus.Confirmed;
         UpdatedAtUtc = nowUtc;
     }
