@@ -53,3 +53,7 @@ csharp_indent_switch_labels = true
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
 
+[*.cs]
+# Logging arguments here are cheap (IDs already in memory)
+dotnet_diagnostic.CA1873.severity = none
+

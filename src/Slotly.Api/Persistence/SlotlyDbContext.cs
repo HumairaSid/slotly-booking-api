@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Slotly.Api.Features.Booking.Domain;
 using Slotly.Api.Features.Scheduling.Domain;
 using Slotly.Api.Platform.Tenancy;
 
@@ -18,6 +19,12 @@ public sealed class SlotlyDbContext : DbContext
     }
 
     public DbSet<AvailabilityRule> AvailabilityRules => Set<AvailabilityRule>();
+
+    public DbSet<Booking> Bookings => Set<Booking>();
+
+    public DbSet<BookingIdempotencyRecord> BookingIdempotencyRecords => Set<BookingIdempotencyRecord>();
+
+    public DbSet<Customer> Customers => Set<Customer>();
 
     public DbSet<Instructor> Instructors => Set<Instructor>();
 
@@ -66,5 +73,39 @@ public sealed class SlotlyDbContext : DbContext
             .WithMany()
             .HasForeignKey(rule => new { rule.TenantId, rule.InstructorId })
             .HasPrincipalKey(instructor => new { instructor.TenantId, instructor.Id });
+
+        var customers = modelBuilder.Entity<Customer>();
+        customers.ToTable("customers", "booking");
+        customers.HasKey(customer => new { customer.TenantId, customer.Id });
+        customers.HasQueryFilter(customer => customer.TenantId == TenantId);
+
+        var bookings = modelBuilder.Entity<Booking>();
+        bookings.ToTable("bookings", "booking");
+        bookings.HasKey(booking => booking.Id);
+        bookings.HasAlternateKey(booking => new { booking.TenantId, booking.Id });
+        bookings.HasQueryFilter(booking => booking.TenantId == TenantId);
+        bookings.HasIndex(booking => new { booking.TenantId, booking.InstructorId, booking.StartsAtUtc });
+        bookings.Property(booking => booking.Version).IsConcurrencyToken();
+        bookings
+            .HasOne<Service>()
+            .WithMany()
+            .HasForeignKey(booking => new { booking.TenantId, booking.ServiceId })
+            .HasPrincipalKey(service => new { service.TenantId, service.Id });
+        bookings
+            .HasOne<Instructor>()
+            .WithMany()
+            .HasForeignKey(booking => new { booking.TenantId, booking.InstructorId })
+            .HasPrincipalKey(instructor => new { instructor.TenantId, instructor.Id });
+        bookings
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(booking => new { booking.TenantId, booking.CustomerId })
+            .HasPrincipalKey(customer => new { customer.TenantId, customer.Id });
+
+        var idempotencyRecords = modelBuilder.Entity<BookingIdempotencyRecord>();
+        idempotencyRecords.ToTable("booking_idempotency_records", "booking");
+        idempotencyRecords.HasKey(record => new { record.TenantId, record.Key })
+            .HasName(BookingIdempotencyRecord.UniqueConstraintName);
+        idempotencyRecords.HasQueryFilter(record => record.TenantId == TenantId);
     }
 }

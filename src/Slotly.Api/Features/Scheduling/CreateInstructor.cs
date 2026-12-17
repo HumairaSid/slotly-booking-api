@@ -1,14 +1,22 @@
+using FluentValidation;
+
+using Microsoft.EntityFrameworkCore;
+
 using Slotly.Api.Features.Scheduling.Domain;
 using Slotly.Api.Persistence;
+using Slotly.Api.Platform;
+using Slotly.Api.Platform.Http;
 using Slotly.Api.Platform.Tenancy;
-
+using Slotly.Api.Platform.Validation;
 
 namespace Slotly.Api.Features.Scheduling;
 
-
-using Microsoft.EntityFrameworkCore;
 public static class CreateInstructor
 {
+    private const int MaxServicesPerInstructor = 50;
+
+    // Nullable on purpose: a missing field must reach the validator and become a 400 with
+    // field errors, not a deserialization failure. TenantId is NOT in the body: it comes from the API key.
     public sealed record Command(
         string? Name,
         string? TimeZoneId,
@@ -19,114 +27,78 @@ public static class CreateInstructor
         string Name,
         string TimeZoneId);
 
+    public sealed class Validator : AbstractValidator<Command>
+    {
+        public Validator()
+        {
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
+
+            RuleFor(x => x.TimeZoneId)
+                .NotEmpty()
+                .Must(TimeZones.IsValid)
+                .WithMessage("Must be a valid IANA time zone ID, e.g. America/Vancouver.");
+
+            RuleFor(x => x.ServiceIds)
+                .Must(ids => ids is null || ids.Count <= MaxServicesPerInstructor)
+                .WithMessage($"At most {MaxServicesPerInstructor} services can be assigned.")
+                .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+                .WithMessage("Service IDs cannot be empty.")
+                .Must(ids => ids is null || ids.Distinct().Count() == ids.Count)
+                .WithMessage("Duplicate service IDs are not allowed.");
+        }
+    }
+
     public static void Map(IEndpointRouteBuilder app) =>
-        app.MapPost("/instructors", Handle);
+        app.MapPost("/instructors", Handle)
+            .RequireTenant()                                    // 1st: authenticate, set tenant
+            .WithValidation<RouteHandlerBuilder, Command>();    // 2nd: validate the body
 
     private static async Task<IResult> Handle(
-        Command req,
+        Command command,
         SlotlyDbContext db,
         ITenantContext tenant,
         CancellationToken ct)
     {
-        var errors = new Dictionary<string, string[]>();
+        Result<Response> result = await Execute(command, db, tenant, ct);
 
-        var name = req.Name?.Trim();
-        var timeZoneId = req.TimeZoneId?.Trim();
+        return result.ToHttpResult(response =>
+            Results.Created($"/instructors/{response.Id}", response));
+    }
 
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            errors["name"] = ["Name is required."];
-        }
+    private static async Task<Result<Response>> Execute(
+        Command command,
+        SlotlyDbContext db,
+        ITenantContext tenant,
+        CancellationToken ct)
+    {
+        Guid[] serviceIds = command.ServiceIds?.ToArray() ?? [];
 
-        if (!IsValidTimeZoneId(timeZoneId))
-        {
-            errors["timeZoneId"] =
-                ["Must be a valid IANA time zone ID, e.g. America/Vancouver."];
-        }
-
-        var serviceIds = req.ServiceIds?.ToArray() ?? [];
-
-        if (serviceIds.Any(id => id == Guid.Empty))
-        {
-            errors["serviceIds"] = ["Service IDs cannot be empty."];
-        }
-
-        if (serviceIds.Distinct().Count() != serviceIds.Length)
-        {
-            errors["serviceIds"] = ["Duplicate service IDs are not allowed."];
-        }
-
-        if (errors.Count > 0)
-        {
-            return Results.ValidationProblem(errors);
-        }
-        // Verify that all requested services belong to this tenant.
+        // The global query filter already scopes Services to this tenant,
+        // so a service from another tenant simply won't be counted.
         if (serviceIds.Length > 0)
         {
-            var existingServiceIds = await db.Services
-                .Where(s =>
-                    s.TenantId == tenant.Tenant.Id &&
-                    serviceIds.Contains(s.Id))
-                .Select(s => s.Id)
-                .ToListAsync(ct);
-
-            if (existingServiceIds.Count != serviceIds.Length)
+            int found = await db.Services.CountAsync(s => serviceIds.Contains(s.Id), ct);
+            if (found != serviceIds.Length)
             {
-                return Results.ValidationProblem(
-                    new Dictionary<string, string[]>
-                    {
-                        ["serviceIds"] =
-                        ["One or more services do not exist or are unavailable."]
-                    });
+                return Result<Response>.Failure(Error.Validation(
+                    "instructor.services_not_found",
+                    "One or more services do not exist or are unavailable."));
             }
         }
 
-        var instructor = new Instructor(
-            tenant.Tenant.Id,
-            name!,
-            timeZoneId!);
-
+        // Name and TimeZoneId are non-null here: the validation filter has already run.
+        var instructor = new Instructor(tenant.Tenant.Id, command.Name!, command.TimeZoneId!);
         db.Instructors.Add(instructor);
 
-        // Create instructor-service assignments.
-        foreach (var serviceId in serviceIds)
+        foreach (Guid serviceId in serviceIds)
         {
-            db.InstructorServices.Add(
-                new InstructorService(
-                    tenant.Tenant.Id,
-                    instructor.Id,
-                    serviceId));
+            db.InstructorServices.Add(new InstructorService(tenant.Tenant.Id, instructor.Id, serviceId));
         }
 
+        // One SaveChanges = one transaction: the instructor and its assignments are saved together or not at all.
         await db.SaveChangesAsync(ct);
 
-        return Results.Created(
-            $"/instructors/{instructor.Id}",
-            new Response(
-                instructor.Id,
-                instructor.Name,
-                instructor.TimeZoneId));
-    }
-
-    private static bool IsValidTimeZoneId(string? timeZoneId)
-    {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            return false;
-        }
-
-        try
-        {
-            TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            return true;
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return false;
-        }
-        catch (InvalidTimeZoneException)
-        {
-            return false;
-        }
+        return Result<Response>.Success(
+            new Response(instructor.Id, instructor.Name, instructor.TimeZoneId));
     }
 }
