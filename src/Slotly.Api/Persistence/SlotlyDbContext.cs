@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-using Slotly.Api.Features.Booking.Domain;
+using Slotly.Api.Features.Bookings.Domain;
 using Slotly.Api.Features.Scheduling.Domain;
 using Slotly.Api.Platform.Tenancy;
 
@@ -85,7 +85,7 @@ public sealed class SlotlyDbContext : DbContext
         bookings.HasAlternateKey(booking => new { booking.TenantId, booking.Id });
         bookings.HasQueryFilter(booking => booking.TenantId == TenantId);
         bookings.HasIndex(booking => new { booking.TenantId, booking.InstructorId, booking.StartsAtUtc });
-        bookings.Property(booking => booking.Version).IsConcurrencyToken();
+        bookings.Property(booking => booking.Version).IsRowVersion();
         bookings
             .HasOne<Service>()
             .WithMany()
