@@ -49,9 +49,7 @@ public static class CreateInstructor
     }
 
     public static void Map(IEndpointRouteBuilder app) =>
-        app.MapPost("/instructors", Handle)
-            .RequireTenant()                                    // 1st: authenticate, set tenant
-            .WithValidation<RouteHandlerBuilder, Command>();    // 2nd: validate the body
+        app.MapPost("/", Handle).WithValidation<RouteHandlerBuilder, Command>();
 
     private static async Task<IResult> Handle(
         Command command,

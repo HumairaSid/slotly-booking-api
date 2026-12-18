@@ -1,4 +1,4 @@
-namespace Slotly.Api.Features.Booking.Domain;
+namespace Slotly.Api.Features.Bookings.Domain;
 
 public sealed class Customer
 {

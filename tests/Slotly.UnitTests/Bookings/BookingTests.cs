@@ -1,4 +1,4 @@
-using Slotly.Api.Features.Booking.Domain;
+using Slotly.Api.Features.Bookings.Domain;
 
 namespace Slotly.UnitTests.Bookings;
 

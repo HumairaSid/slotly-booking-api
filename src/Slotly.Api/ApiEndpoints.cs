@@ -1,5 +1,5 @@
 using Slotly.Api.Platform.Tenancy;
-using Slotly.Api.Features.Booking;
+using Slotly.Api.Features.Bookings;
 using Slotly.Api.Features.Scheduling;
 
 namespace Slotly.Api;
