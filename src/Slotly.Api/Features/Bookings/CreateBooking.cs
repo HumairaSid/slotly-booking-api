@@ -10,19 +10,19 @@ using Slotly.Api.Platform.Tenancy;
 using Slotly.Api.Platform.Validation;
 using Slotly.Api.Platform;
 using Slotly.Api.Platform.Http;
-using Slotly.Api.Features.Booking.Domain;
+using Slotly.Api.Features.Bookings.Domain;
 using Slotly.Api.Features.Scheduling.Contracts;
 
 using Microsoft.EntityFrameworkCore;
 
-namespace Slotly.Api.Features.Booking;
+namespace Slotly.Api.Features.Bookings;
 
 
 
 public static class CreateBooking
 {
     private const int MaxIdempotencyKeyLength = 200;
-
+    private const int MaxAttempts = 3;
     // Bound from the JSON body. TenantId is NOT in the body: it comes from the API key.
     public sealed record Command(
         Guid ServiceId,
@@ -67,7 +67,8 @@ public static class CreateBooking
             .Produces<Response>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     private static async Task<IResult> Handle(
         Command command,
@@ -80,8 +81,31 @@ public static class CreateBooking
         CancellationToken ct)
     {
         ILogger logger = loggerFactory.CreateLogger(nameof(CreateBooking));
-        Result<Response> result = await Execute(
-            command, idempotencyKey, db, tenant, clock, scheduling, logger, ct);
+
+        Result<Response> result;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                result = await Execute(
+                    command, idempotencyKey, db, tenant, clock, scheduling, logger, ct);
+                break;
+            }
+            catch (Exception exception) when (
+                FindPostgresException(exception)?.SqlState == Npgsql.PostgresErrorCodes.DeadlockDetected)
+            {
+                db.ChangeTracker.Clear();
+                logger.LogWarning("Deadlock while booking, attempt {Attempt}", attempt);
+
+                if (attempt == MaxAttempts)
+                {
+                    result = Result<Response>.Failure(Error.Conflict(
+                        "booking.slot_unavailable",
+                        "The slot is being booked by another request. Please retry."));
+                    break;
+                }
+            }
+        }
         return result.ToHttpResult(response =>
        Results.Created($"/bookings/{response.BookingId}", response));
     }
@@ -117,35 +141,23 @@ public static class CreateBooking
             return ReplayOrConflict(priorRequest, requestHash);
         }
 
-        ServiceInfo? service = await scheduling.GetServiceAsync(command.ServiceId, ct);
-        if (service is null)
+
+        var (service, endsAt, failure) = await CheckValidScheduling(
+     command.ServiceId,
+     command.InstructorId,
+     scheduling,
+     startsAt,
+     ct);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (!await db.Customers.AnyAsync(customer => customer.Id == customerId, ct))
         {
             return Result<Response>.Failure(Error.NotFound(
-                "booking.service_not_found",
-                "The requested service does not exist."));
-        }
-
-        bool instructorOffersService = await scheduling.InstructorOffersAsync(
-            command.InstructorId, command.ServiceId, ct);
-
-        //customer check in prod-- right now customer is always seeded in this scope
-
-        DateTimeOffset endsAt;
-        try
-        {
-            endsAt = startsAt.AddMinutes(service.DurationMinutes);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return Result<Response>.Failure(Error.Validation(
-                "booking.start_time_invalid",
-                "The requested start time is outside the supported range."));
-        }
-        if (!await scheduling.IsAvailableAsync(command.InstructorId, startsAt, endsAt, ct))
-        {
-            return Result<Response>.Failure(Error.Conflict(
-                "booking.slot_unavailable",
-                "The instructor is not available at that time."));
+                "booking.customer_not_found",
+                "The customer does not exist."));
         }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
@@ -189,7 +201,7 @@ public static class CreateBooking
             customerId,
             startsAt,
             endsAt,
-            service.DepositMinor,
+            service!.DepositMinor,
             service.Currency,
             TimeSpan.FromMinutes(15),
             now);
@@ -222,7 +234,7 @@ public static class CreateBooking
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
 
-            if (postgresException.ConstraintName == BookingIdempotencyRecord.UniqueConstraintName)
+            if (postgresException.ConstraintName is BookingIdempotencyRecord.UniqueConstraintName or "ex_booking_instructor_time")
             {
                 BookingIdempotencyRecord? concurrentRequest = await db.BookingIdempotencyRecords
                     .AsNoTracking()
@@ -242,6 +254,54 @@ public static class CreateBooking
 
             throw;
         }
+    }
+
+    private static async Task<(
+    ServiceInfo? Service,
+    DateTimeOffset EndsAt,
+    Result<Response>? Failure)> CheckValidScheduling(
+        Guid serviceId,
+        Guid instructorId,
+        ISchedulingReader scheduling,
+        DateTimeOffset startsAt,
+        CancellationToken ct)
+    {
+        ServiceInfo? service = await scheduling.GetServiceAsync(serviceId, ct);
+        if (service is null)
+        {
+            return (null, default, Result<Response>.Failure(Error.NotFound(
+                "booking.service_not_found",
+                "The requested service does not exist.")));
+        }
+
+        bool instructorOffersService = await scheduling.InstructorOffersAsync(
+            instructorId, serviceId, ct);
+
+        if (!instructorOffersService)
+        {
+            return (null, default, Result<Response>.Failure(Error.Unprocessable(
+                "booking.instructor_service_mismatch",
+                "The instructor does not offer this service.")));
+        }
+
+        DateTimeOffset endsAt;
+        try
+        {
+            endsAt = startsAt.AddMinutes(service.DurationMinutes);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return (null, default, Result<Response>.Failure(Error.Validation(
+                "booking.start_time_invalid",
+                "The requested start time is outside the supported range.")));
+        }
+        if (!await scheduling.IsAvailableAsync(instructorId, startsAt, endsAt, ct))
+        {
+            return (null, default, Result<Response>.Failure(Error.Conflict(
+                "booking.slot_unavailable",
+                "The instructor is not available at that time.")));
+        }
+        return (service, endsAt, null);
     }
 
     private static Result<Response> ReplayOrConflict(
