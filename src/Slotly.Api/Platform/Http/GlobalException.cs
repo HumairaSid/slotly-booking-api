@@ -28,6 +28,23 @@ internal sealed class GlobalExceptionHandler(
             httpContext.Request.Method,
             httpContext.Request.Path);
 
+        if (exception is BadHttpRequestException badRequest)
+        {
+            logger.LogInformation("Bad request rejected with {StatusCode}", badRequest.StatusCode);
+            httpContext.Response.StatusCode = badRequest.StatusCode;
+
+            return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = httpContext,
+                ProblemDetails = new ProblemDetails
+                {
+                    Status = badRequest.StatusCode,
+                    Title = "Bad request",
+                    Detail = "The request could not be read."
+                }
+            });
+        }
+
         httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
 
         // Generic body on purpose: never leak exception messages or stack traces to callers.
